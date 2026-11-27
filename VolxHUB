@@ -1,0 +1,645 @@
+-- VOLX HUB | key (Cloudflare Worker) + loading + hub | Luau, client-side | UI v2 | nao testado
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+
+-- config
+local kTitle     = "VOLX HUB"
+local kVersion   = "v1.0"
+local kToggleKey = Enum.KeyCode.RightShift
+local kExitKey   = Enum.KeyCode.End
+local kAccent    = Color3.fromRGB(255, 204, 0)
+local kAccent2   = Color3.fromRGB(255, 136, 0)
+local kVerifyUrl = "https://volx-key-api.volxthegoat.workers.dev/verify"
+local kKeys      = {"VOLX-ADMIN-QMNKX9NKTWHPKU37"}   -- admin: valida local, sem passar pelo Worker
+local kKeyLink   = "https://linkvertise.com/10969409/QJUrznCNUwEP" -- link Linkvertise copiado pelo botao
+local kSaveKey   = true
+local kKeyFile   = "volxhub_key.txt"
+local kMaxTries  = 5
+local kLogo      = ""                 -- "rbxassetid://ID" sobrepoe a embutida
+
+local lp = Players.LocalPlayer
+local conns = {}
+local alive = true
+local activeKey = ""
+
+-- paleta
+local kBg0   = Color3.fromRGB(34, 36, 46)
+local kBg1   = Color3.fromRGB(43, 45, 57)
+local kSurf  = Color3.fromRGB(56, 58, 73)
+local kSurf2 = Color3.fromRGB(70, 72, 90)
+local kLine  = Color3.fromRGB(86, 88, 108)
+local kOff   = Color3.fromRGB(100, 102, 124)
+local kText  = Color3.fromRGB(250, 250, 255)
+local kMuted = Color3.fromRGB(176, 178, 196)
+local kDim   = Color3.fromRGB(142, 144, 164)
+local kOk    = Color3.fromRGB(78, 222, 140)
+local kBad   = Color3.fromRGB(255, 86, 104)
+local kInk   = Color3.fromRGB(26, 20, 4)
+local WHITE  = Color3.new(1, 1, 1)
+local LEFT, CENTER, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Center, Enum.TextXAlignment.Right
+local F, FM, FB, FK = Enum.Font.Gotham, Enum.Font.GothamMedium, Enum.Font.GothamBold, Enum.Font.GothamBlack
+
+-- logo embutida
+local function b64decode(data)
+	local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	local map = {}
+	for i = 1, 64 do map[alphabet:byte(i)] = i - 1 end
+	local out, n, bits, acc = {}, 0, 0, 0
+	for i = 1, #data do
+		local v = map[data:byte(i)]
+		if v then
+			acc = acc * 64 + v
+			bits += 6
+			if bits >= 8 then
+				bits -= 8
+				n += 1
+				out[n] = string.char(math.floor(acc / 2 ^ bits) % 256)
+				acc = acc % 2 ^ bits
+			end
+		end
+	end
+	return table.concat(out)
+end
+
+local logoId
+do
+	local LOGO_B64 = [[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]]
+	if kLogo:sub(1, 11) == "rbxassetid:" then
+		logoId = kLogo
+	elseif typeof(writefile) == "function" and typeof(getcustomasset) == "function" then
+		local fname = "volxhub_logo.png"
+		pcall(function()
+			if typeof(isfile) ~= "function" or not isfile(fname) then
+				writefile(fname, b64decode(LOGO_B64))
+			end
+		end)
+		local oka, id = pcall(getcustomasset, fname)
+		if oka and id then logoId = id end
+	end
+end
+
+-- util
+local function mk(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+local function corner(o, r) return mk("UICorner", {CornerRadius = UDim.new(0, r)}, o) end
+local function stroke(o, c, t, tr)
+	return mk("UIStroke", {Color = c or kLine, Thickness = t or 1, Transparency = tr or 0,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, o)
+end
+local function pad(o, l, r, t, b)
+	return mk("UIPadding", {PaddingLeft = UDim.new(0, l), PaddingRight = UDim.new(0, r or l),
+		PaddingTop = UDim.new(0, t or l), PaddingBottom = UDim.new(0, b or t or l)}, o)
+end
+local function grad(o, c1, c2, rot)
+	return mk("UIGradient", {Color = ColorSequence.new(c1, c2), Rotation = rot or 0}, o)
+end
+local function tw(o, t, props, style, dir)
+	local tween = TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+	tween:Play()
+	return tween
+end
+local function label(parent, text, size, font, color, pos, sz, align)
+	return mk("TextLabel", {
+		BackgroundTransparency = 1, Text = text, TextSize = size, Font = font, TextColor3 = color,
+		Position = pos or UDim2.new(), Size = sz or UDim2.new(1, 0, 0, size + 4),
+		TextXAlignment = align or LEFT,
+	}, parent)
+end
+local function isPress(i)
+	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
+end
+local function isMove(i)
+	return i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch
+end
+local function clean(s) return (s or ""):gsub("%s+", "") end -- key case-sensitive
+
+local gui = mk("ScreenGui", {Name = kTitle, ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, nil)
+local okGui = pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
+if not okGui then gui.Parent = lp:WaitForChild("PlayerGui") end
+
+local function unload()
+	if not alive then return end
+	alive = false
+	for _, c in ipairs(conns) do c:Disconnect() end
+	gui:Destroy()
+end
+
+local function makeDraggable(handle, target)
+	local dragging, ds, sp
+	handle.InputBegan:Connect(function(i)
+		if isPress(i) then dragging, ds, sp = true, i.Position, target.Position end
+	end)
+	table.insert(conns, UIS.InputChanged:Connect(function(i)
+		if dragging and isMove(i) then
+			local d = i.Position - ds
+			target.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
+		end
+	end))
+	table.insert(conns, UIS.InputEnded:Connect(function(i)
+		if isPress(i) then dragging = false end
+	end))
+end
+
+-- sombra: desativada (o asset velava o conteudo em alguns executores). profundidade fica pela borda glow.
+local function shadow() end
+
+-- borda com gradiente animado
+local function glowStroke(o, thick)
+	local st = mk("UIStroke", {Color = WHITE, Thickness = thick or 1.4, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, o)
+	local g = mk("UIGradient", {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, kAccent),
+			ColorSequenceKeypoint.new(0.5, kLine),
+			ColorSequenceKeypoint.new(1, kAccent2),
+		}),
+	}, st)
+	local c = RunService.RenderStepped:Connect(function(dt) g.Rotation = (g.Rotation + dt * 55) % 360 end)
+	table.insert(conns, c)
+	o.Destroying:Connect(function() c:Disconnect() end)
+	return st
+end
+
+-- fundo da janela: base + gradiente sutil + orbs
+local function dressWindow(win)
+	win.BackgroundColor3 = kBg1 -- fundo chapado e claro (sem gradiente que escurecia)
+	-- orb de brilho sutil no topo
+	for i = 1, 3 do
+		local r = 230 * (1 + (i - 1) * 0.5)
+		local o = mk("Frame", {
+			Size = UDim2.fromOffset(r, r), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(80, 0),
+			BackgroundColor3 = kAccent, BackgroundTransparency = 0.96, BorderSizePixel = 0, ZIndex = 1,
+		}, win)
+		corner(o, r / 2)
+	end
+end
+
+-- logo com anel de brilho
+local function bolt(parent, size, pos, col, gcol, ring)
+	col, gcol = col or kAccent, gcol or kAccent2
+	local box = mk("Frame", {Size = UDim2.fromOffset(size, size), Position = pos or UDim2.new(), BackgroundTransparency = 1, ZIndex = 3}, parent)
+	if ring then
+		local halo = mk("Frame", {
+			Size = UDim2.fromOffset(size * 1.9, size * 1.9), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = kAccent, BackgroundTransparency = 0.9,
+			BorderSizePixel = 0, ZIndex = 2,
+		}, box)
+		corner(halo, size)
+	end
+	if logoId and col == kAccent then
+		mk("ImageLabel", {
+			Size = UDim2.fromOffset(size * 1.65, size * 1.65), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Image = logoId, ZIndex = 3,
+		}, box)
+		return box
+	end
+	local s = size / 40
+	local pts = {{27, 2, 11, 21}, {11, 21, 29, 19}, {29, 19, 13, 38}}
+	local function layer(th, transp, c)
+		for _, p in ipairs(pts) do
+			local dx, dy = p[3] - p[1], p[4] - p[2]
+			local len = math.sqrt(dx * dx + dy * dy) + th * 0.5
+			local f = mk("Frame", {
+				Size = UDim2.fromOffset(len * s, th * s), AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromOffset((p[1] + p[3]) / 2 * s, (p[2] + p[4]) / 2 * s),
+				Rotation = math.deg(math.atan2(dy, dx)), BackgroundColor3 = c,
+				BackgroundTransparency = transp, BorderSizePixel = 0, ZIndex = 3,
+			}, box)
+			corner(f, th * s / 2)
+		end
+	end
+	layer(12, 0.86, gcol)
+	layer(6, 0, col)
+	return box
+end
+
+local function pbtn(parent, text, size, pos, cb)
+	local b = mk("TextButton", {
+		Size = size, Position = pos or UDim2.new(), BackgroundColor3 = WHITE, Text = text, Font = FB,
+		TextSize = 14, TextColor3 = kInk, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 4,
+	}, parent)
+	corner(b, 12); grad(b, kAccent, kAccent2, 20)
+	local s = mk("UIScale", {Scale = 1}, b)
+	b.MouseEnter:Connect(function() tw(s, 0.12, {Scale = 1.025}) end)
+	b.MouseLeave:Connect(function() tw(s, 0.12, {Scale = 1}) end)
+	b.MouseButton1Down:Connect(function() tw(s, 0.08, {Scale = 0.97}) end)
+	b.MouseButton1Up:Connect(function() tw(s, 0.08, {Scale = 1.025}) end)
+	b.MouseButton1Click:Connect(cb)
+	return b
+end
+
+local function link(parent, text, size, pos, cb)
+	local b = mk("TextButton", {
+		Size = size, Position = pos, BackgroundTransparency = 1, Text = text, Font = FM, TextSize = 12,
+		TextColor3 = kDim, AutoButtonColor = false, ZIndex = 4,
+	}, parent)
+	b.MouseEnter:Connect(function() tw(b, 0.12, {TextColor3 = kAccent}) end)
+	b.MouseLeave:Connect(function() tw(b, 0.12, {TextColor3 = kDim}) end)
+	b.MouseButton1Click:Connect(cb)
+	return b
+end
+
+-- key: valida no worker (POST /verify {key}) -> {success=true}
+local function validate(k)
+	k = clean(k)
+	if k:len() < 8 then return false end
+	for _, v in ipairs(kKeys) do
+		if k == clean(v) then return true end
+	end
+	local payload = HttpService:JSONEncode({ key = k })
+	local req = (syn and syn.request) or (http and http.request) or http_request or request
+	local body
+	if req then
+		local okr, resp = pcall(req, {
+			Url = kVerifyUrl, Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" }, Body = payload,
+		})
+		if okr and resp and resp.Body then body = resp.Body end
+	else
+		local okp, resp = pcall(function()
+			return HttpService:PostAsync(kVerifyUrl, payload, Enum.HttpContentType.ApplicationJson)
+		end)
+		if okp then body = resp end
+	end
+	if type(body) == "string" then
+		local okj, data = pcall(function() return HttpService:JSONDecode(body) end)
+		if okj and type(data) == "table" and data.success == true then return true end
+	end
+	return false
+end
+local function loadSaved()
+	if kSaveKey and typeof(isfile) == "function" and typeof(readfile) == "function" then
+		local okf, r = pcall(function() if isfile(kKeyFile) then return readfile(kKeyFile) end end)
+		if okf and type(r) == "string" then return r end
+	end
+end
+local function saveKey(k)
+	if kSaveKey and typeof(writefile) == "function" then pcall(writefile, kKeyFile, k) end
+end
+local function forgetKey()
+	if typeof(delfile) == "function" and typeof(isfile) == "function" then
+		pcall(function() if isfile(kKeyFile) then delfile(kKeyFile) end end)
+	end
+end
+
+-- HUB
+local function buildMain()
+	local win = mk("CanvasGroup", {
+		Size = UDim2.fromOffset(720, 460), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundColor3 = kBg1, BorderSizePixel = 0, GroupTransparency = 1,
+	}, gui)
+	corner(win, 20); shadow(win, 55, 0.4); glowStroke(win)
+	dressWindow(win)
+	local scale = mk("UIScale", {Scale = 0.94}, win)
+	tw(win, 0.4, {GroupTransparency = 0}); tw(scale, 0.4, {Scale = 1}, Enum.EasingStyle.Back)
+
+	-- SIDEBAR
+	local side = mk("Frame", {Size = UDim2.new(0, 190, 1, 0), BackgroundColor3 = kBg0, BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 2}, win)
+	corner(side, 20)
+	mk("Frame", {Size = UDim2.new(0, 20, 1, 0), Position = UDim2.new(1, -20, 0, 0), BackgroundColor3 = kBg0, BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 2}, side)
+	mk("Frame", {Size = UDim2.new(0, 1, 1, -28), Position = UDim2.new(1, 0, 0, 14), BackgroundColor3 = kLine, BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 2}, side)
+
+	-- header da sidebar
+	local brand = mk("Frame", {Size = UDim2.new(1, 0, 0, 72), BackgroundTransparency = 1, ZIndex = 3}, side)
+	makeDraggable(brand, win)
+	bolt(brand, 30, UDim2.fromOffset(20, 20), kAccent, kAccent2, true)
+	label(brand, kTitle, 16, FK, kText, UDim2.fromOffset(64, 22), UDim2.fromOffset(120, 20))
+	label(brand, kVersion, 10, FM, kDim, UDim2.fromOffset(64, 42), UDim2.fromOffset(80, 14))
+
+	-- itens de nav
+	local names = {"Principal", "Visual", "Config"}
+	local navHolder = mk("Frame", {Size = UDim2.new(1, -24, 0, #names * 46), Position = UDim2.fromOffset(12, 86), BackgroundTransparency = 1, ZIndex = 3}, side)
+	mk("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, navHolder)
+	-- destaque deslizante
+	local navHL = mk("Frame", {Size = UDim2.new(1, 0, 0, 40), BackgroundColor3 = kSurf, BorderSizePixel = 0, ZIndex = 3}, navHolder)
+	corner(navHL, 11); stroke(navHL, kLine, 1, 0.2)
+	navHL.ZIndex = 3
+	mk("Frame", {Size = UDim2.fromOffset(3, 18), Position = UDim2.fromOffset(0, 11), BackgroundColor3 = kAccent, BorderSizePixel = 0, ZIndex = 4, Name = "mark"}, navHL)
+	for _, ch in ipairs(navHL:GetChildren()) do if ch.Name == "mark" then corner(ch, 2) end end
+
+	-- rodape sidebar
+	local status = mk("Frame", {Size = UDim2.new(1, -24, 0, 34), Position = UDim2.new(0, 12, 1, -46), BackgroundColor3 = kSurf, BorderSizePixel = 0, ZIndex = 3}, side)
+	corner(status, 10); stroke(status, kLine, 1, 0.2)
+	local dot = mk("Frame", {Size = UDim2.fromOffset(8, 8), Position = UDim2.fromOffset(12, 13), BackgroundColor3 = kOk, BorderSizePixel = 0, ZIndex = 4}, status)
+	corner(dot, 4)
+	label(status, "conectado", 11, FM, kMuted, UDim2.fromOffset(28, 0), UDim2.new(1, -28, 1, 0)).ZIndex = 4
+
+	-- CONTEUDO
+	local content = mk("Frame", {Size = UDim2.new(1, -190, 1, 0), Position = UDim2.fromOffset(190, 0), BackgroundTransparency = 1, ZIndex = 2}, win)
+
+	-- topbar do conteudo
+	local top = mk("Frame", {Size = UDim2.new(1, 0, 0, 60), BackgroundTransparency = 1, ZIndex = 3}, content)
+	makeDraggable(top, win)
+	local pageTitle = label(top, "Principal", 18, FB, kText, UDim2.fromOffset(24, 20), UDim2.fromOffset(200, 22))
+	pageTitle.ZIndex = 3
+
+	local function ctl(txt, x, cb, danger)
+		local b = mk("TextButton", {
+			Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, x, 0, 16), BackgroundColor3 = kSurf,
+			Text = txt, Font = FB, TextSize = 15, TextColor3 = kMuted, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 4,
+		}, top)
+		corner(b, 9); stroke(b, kLine, 1, 0.2)
+		local hc = danger and kBad or kText
+		b.MouseEnter:Connect(function() tw(b, 0.12, {BackgroundColor3 = kSurf2, TextColor3 = hc}) end)
+		b.MouseLeave:Connect(function() tw(b, 0.12, {BackgroundColor3 = kSurf, TextColor3 = kMuted}) end)
+		b.MouseButton1Click:Connect(cb)
+	end
+	ctl("x", -46, unload, true)
+	ctl("-", -84, function() win.Visible = false end)
+
+	mk("Frame", {Size = UDim2.new(1, -48, 0, 1), Position = UDim2.fromOffset(24, 60), BackgroundColor3 = kLine, BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 3}, content)
+
+	-- corpo (paginas)
+	local body = mk("Frame", {Size = UDim2.new(1, 0, 1, -61), Position = UDim2.fromOffset(0, 61), BackgroundTransparency = 1, ZIndex = 2}, content)
+	local tabs = {}
+	local function selectTab(idx)
+		pageTitle.Text = names[idx]
+		for i, t in ipairs(tabs) do
+			local on = i == idx
+			tw(t.btn, 0.2, {TextColor3 = on and kText or kMuted})
+			if on then
+				t.holder.Visible = true; t.holder.GroupTransparency = 1
+				tw(t.holder, 0.28, {GroupTransparency = 0})
+			else
+				t.holder.Visible = false
+			end
+		end
+		tw(navHL, 0.3, {Position = UDim2.fromOffset(0, (idx - 1) * 46)}, Enum.EasingStyle.Quint)
+	end
+
+	local function newPage()
+		local holder = mk("CanvasGroup", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, Visible = false, ZIndex = 2}, body)
+		local sc = mk("ScrollingFrame", {
+			Size = UDim2.new(1, -40, 1, -20), Position = UDim2.fromOffset(24, 8), BackgroundTransparency = 1,
+			BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = kOff, ScrollBarImageTransparency = 0.3,
+			AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ZIndex = 2,
+		}, holder)
+		mk("UIListLayout", {Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder}, sc)
+		mk("UIPadding", {PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 8)}, sc)
+		return holder, sc
+	end
+
+	local function empty(holder)
+		local f = mk("Frame", {
+			Size = UDim2.fromOffset(280, 130), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.45), BackgroundTransparency = 1, ZIndex = 2,
+		}, holder)
+		bolt(f, 46, UDim2.new(0.5, -23, 0, 0), kOff, kOff)
+		label(f, "nada por aqui ainda", 15, FB, kText, UDim2.fromOffset(0, 66), UDim2.new(1, 0, 0, 20), CENTER).ZIndex = 2
+		label(f, "os modulos aparecem aqui", 12, F, kDim, UDim2.fromOffset(0, 90), UDim2.new(1, 0, 0, 16), CENTER).ZIndex = 2
+	end
+
+	local pages = {}
+	for i, n in ipairs(names) do
+		local b = mk("TextButton", {
+			Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Text = "   " .. n, Font = FB, TextSize = 13,
+			TextColor3 = kMuted, AutoButtonColor = false, TextXAlignment = LEFT, LayoutOrder = i, ZIndex = 5,
+		}, navHolder)
+		local holder, sc = newPage()
+		tabs[i] = {btn = b, holder = holder}
+		pages[n] = sc
+		b.MouseButton1Click:Connect(function() selectTab(i) end)
+		b.MouseEnter:Connect(function() if tabs[i].holder ~= nil and not tabs[i].holder.Visible then tw(b, 0.1, {TextColor3 = kText}) end end)
+		b.MouseLeave:Connect(function() if not tabs[i].holder.Visible then tw(b, 0.1, {TextColor3 = kMuted}) end end)
+	end
+	empty(tabs[1].holder)
+	empty(tabs[2].holder)
+
+	-- construtores
+	local ord = 0
+	local function nxt() ord += 1 return ord end
+	local function Section(page, text)
+		local l = label(page, text:upper(), 10, FB, kDim, nil, UDim2.new(1, 0, 0, 16))
+		l.LayoutOrder = nxt(); l.ZIndex = 2
+	end
+	local function Row(page, name, value)
+		local r = mk("Frame", {Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = kSurf, BorderSizePixel = 0, LayoutOrder = nxt(), ZIndex = 2}, page)
+		corner(r, 11); stroke(r, kLine, 1, 0.25)
+		label(r, name, 12, FM, kMuted, UDim2.fromOffset(16, 0), UDim2.new(0.5, 0, 1, 0)).ZIndex = 2
+		label(r, value, 12, FB, kText, UDim2.new(0.5, 0, 0, 0), UDim2.new(0.5, -16, 1, 0), RIGHT).ZIndex = 2
+	end
+	local function Button(page, text, primary, cb)
+		local h
+		if primary then
+			h = pbtn(page, text, UDim2.new(1, 0, 0, 44), nil, cb)
+		else
+			h = mk("TextButton", {
+				Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = kSurf, Text = text, Font = FB, TextSize = 13,
+				TextColor3 = kText, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 2,
+			}, page)
+			corner(h, 12); stroke(h, kLine, 1, 0.25)
+			h.MouseEnter:Connect(function() tw(h, 0.12, {BackgroundColor3 = kSurf2}) end)
+			h.MouseLeave:Connect(function() tw(h, 0.12, {BackgroundColor3 = kSurf}) end)
+			h.MouseButton1Click:Connect(cb)
+		end
+		h.LayoutOrder = nxt()
+	end
+	local function Toggle(page, name, desc, cb)
+		local on = false
+		local r = mk("Frame", {Size = UDim2.new(1, 0, 0, 56), BackgroundColor3 = kSurf, BorderSizePixel = 0, LayoutOrder = nxt(), ZIndex = 2}, page)
+		corner(r, 12); stroke(r, kLine, 1, 0.25)
+		label(r, name, 13, FB, kText, UDim2.fromOffset(16, 10), UDim2.new(1, -84, 0, 18)).ZIndex = 2
+		label(r, desc, 10, F, kDim, UDim2.fromOffset(16, 30), UDim2.new(1, -84, 0, 14)).ZIndex = 2
+		local sw = mk("TextButton", {
+			Size = UDim2.fromOffset(46, 26), Position = UDim2.new(1, -60, 0.5, -13), BackgroundColor3 = kOff,
+			Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 2,
+		}, r)
+		corner(sw, 13)
+		local g = grad(sw, kAccent, kAccent2, 20); g.Enabled = false
+		local knob = mk("Frame", {Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(3, 3), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3}, sw)
+		corner(knob, 10)
+		sw.MouseButton1Click:Connect(function()
+			on = not on
+			g.Enabled = on
+			tw(sw, 0.15, {BackgroundColor3 = on and WHITE or kOff})
+			tw(knob, 0.18, {Position = on and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)}, Enum.EasingStyle.Back)
+			if cb then cb(on) end
+		end)
+	end
+
+	-- aba Config
+	local cfg = pages.Config
+	Section(cfg, "atalhos")
+	Row(cfg, "esconder / mostrar", kToggleKey.Name)
+	Row(cfg, "descarregar", kExitKey.Name)
+	Section(cfg, "conta")
+	Row(cfg, "key ativa", activeKey ~= "" and ("****" .. activeKey:sub(-4)) or "-")
+	Button(cfg, "esquecer key salva", false, forgetKey)
+	Button(cfg, "descarregar hub", true, unload)
+
+	table.insert(conns, UIS.InputBegan:Connect(function(i, gp)
+		if gp then return end
+		if i.KeyCode == kToggleKey then win.Visible = not win.Visible end
+	end))
+
+	selectTab(1)
+end
+
+-- BOOT: key + loading
+local function runBoot(skipKey)
+	local win = mk("CanvasGroup", {
+		Size = UDim2.fromOffset(400, 440), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundColor3 = kBg1, BorderSizePixel = 0, GroupTransparency = 1,
+	}, gui)
+	corner(win, 22); shadow(win, 50, 0.4); glowStroke(win)
+	dressWindow(win)
+	local scale = mk("UIScale", {Scale = 0.9}, win)
+	tw(win, 0.4, {GroupTransparency = 0}); tw(scale, 0.4, {Scale = 1}, Enum.EasingStyle.Back)
+	makeDraggable(win, win)
+
+	-- fechar
+	local xb = mk("TextButton", {
+		Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -42, 0, 14), BackgroundColor3 = kSurf,
+		Text = "x", Font = FB, TextSize = 15, TextColor3 = kMuted, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 5,
+	}, win)
+	corner(xb, 9); stroke(xb, kLine, 1, 0.2)
+	xb.MouseEnter:Connect(function() tw(xb, 0.12, {TextColor3 = kBad, BackgroundColor3 = kSurf2}) end)
+	xb.MouseLeave:Connect(function() tw(xb, 0.12, {TextColor3 = kMuted, BackgroundColor3 = kSurf}) end)
+	xb.MouseButton1Click:Connect(unload)
+
+	-- KEY PAGE
+	local keyPage = mk("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3}, win)
+	bolt(keyPage, 60, UDim2.new(0.5, -30, 0, 44), kAccent, kAccent2, true)
+	label(keyPage, kTitle, 24, FK, kText, UDim2.fromOffset(0, 120), UDim2.new(1, 0, 0, 28), CENTER).ZIndex = 3
+	label(keyPage, "insira sua key de acesso", 12, FM, kDim, UDim2.fromOffset(0, 150), UDim2.new(1, 0, 0, 16), CENTER).ZIndex = 3
+
+	-- input
+	local bf = mk("Frame", {Size = UDim2.new(1, -56, 0, 50), Position = UDim2.fromOffset(28, 188), BackgroundColor3 = kSurf, BorderSizePixel = 0, ZIndex = 3}, keyPage)
+	corner(bf, 13)
+	local bst = stroke(bf, kLine, 1.4, 0)
+	local box = mk("TextBox", {
+		Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1, Text = "",
+		PlaceholderText = "VOLX-XXXXXXXX", PlaceholderColor3 = kDim, TextColor3 = kText, Font = FM, TextSize = 14,
+		TextXAlignment = CENTER, ClearTextOnFocus = false, ZIndex = 3,
+	}, bf)
+	box.Focused:Connect(function() tw(bst, 0.18, {Color = kAccent}); tw(bf, 0.18, {BackgroundColor3 = kSurf2}) end)
+	box.FocusLost:Connect(function() tw(bst, 0.18, {Color = kLine}); tw(bf, 0.18, {BackgroundColor3 = kSurf}) end)
+
+	local msg = label(keyPage, "", 11, FM, kDim, UDim2.fromOffset(0, 248), UDim2.new(1, 0, 0, 16), CENTER)
+	msg.ZIndex = 3
+
+	-- pontinhos de tentativa
+	local dotsHolder = mk("Frame", {Size = UDim2.fromOffset(kMaxTries * 16, 8), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 270), BackgroundTransparency = 1, ZIndex = 3}, keyPage)
+	mk("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8), HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center}, dotsHolder)
+	local dots = {}
+	for i = 1, kMaxTries do
+		local d = mk("Frame", {Size = UDim2.fromOffset(8, 8), BackgroundColor3 = kOff, BorderSizePixel = 0, LayoutOrder = i, ZIndex = 3}, dotsHolder)
+		corner(d, 4); dots[i] = d
+	end
+
+	-- LOADING PAGE
+	local loadPage = mk("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 3}, win)
+	-- anel circular rotativo
+	local ringWrap = mk("Frame", {Size = UDim2.fromOffset(96, 96), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 70), BackgroundTransparency = 1, ZIndex = 3}, loadPage)
+	local ring = mk("ImageLabel", {
+		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = "rbxassetid://4871908815",
+		ImageColor3 = kAccent, ImageTransparency = 0.15, ZIndex = 3,
+	}, ringWrap)
+	bolt(ringWrap, 42, UDim2.new(0.5, -21, 0.5, -21), kAccent, kAccent2)
+	local spin = RunService.RenderStepped:Connect(function(dt) ring.Rotation = (ring.Rotation + dt * 160) % 360 end)
+	table.insert(conns, spin)
+
+	label(loadPage, "carregando", 19, FK, kText, UDim2.fromOffset(0, 178), UDim2.new(1, 0, 0, 24), CENTER).ZIndex = 3
+	local stepLbl = label(loadPage, "iniciando", 12, FM, kDim, UDim2.fromOffset(0, 208), UDim2.new(1, 0, 0, 16), CENTER)
+	stepLbl.ZIndex = 3
+	local track = mk("Frame", {Size = UDim2.new(1, -72, 0, 6), Position = UDim2.fromOffset(36, 250), BackgroundColor3 = kSurf, BorderSizePixel = 0, ZIndex = 3}, loadPage)
+	corner(track, 3); stroke(track, kLine, 1, 0.4)
+	local fill = mk("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 4}, track)
+	corner(fill, 3); grad(fill, kAccent, kAccent2, 0)
+	local pctLbl = label(loadPage, "0%", 12, FB, kAccent, UDim2.fromOffset(0, 268), UDim2.new(1, 0, 0, 16), CENTER)
+	pctLbl.ZIndex = 3
+	label(loadPage, kToggleKey.Name .. " esconde o hub", 10, F, kDim, UDim2.fromOffset(0, 400), UDim2.new(1, 0, 0, 14), CENTER).ZIndex = 3
+
+	local function runLoading()
+		keyPage.Visible = false
+		loadPage.Visible = true
+		local steps = {
+			{"validando acesso", 0.25}, {"carregando interface", 0.55},
+			{"preparando modulos", 0.85}, {"pronto", 1},
+		}
+		for _, s in ipairs(steps) do
+			if not alive then return end
+			stepLbl.Text = s[1]
+			pctLbl.Text = ("%d%%"):format(math.floor(s[2] * 100 + 0.5))
+			tw(fill, 0.45, {Size = UDim2.fromScale(s[2], 1)})
+			task.wait(0.5)
+		end
+		if not alive then return end
+		task.wait(0.25)
+		spin:Disconnect()
+		tw(win, 0.28, {GroupTransparency = 1}); tw(scale, 0.28, {Scale = 0.9})
+		task.wait(0.32)
+		win:Destroy()
+		if alive then buildMain() end
+	end
+
+	local tries, busy = 0, false
+	local function shake()
+		local p = win.Position
+		for _, dx in ipairs({10, -10, 6, -6, 0}) do
+			tw(win, 0.04, {Position = UDim2.new(p.X.Scale, p.X.Offset + dx, p.Y.Scale, p.Y.Offset)})
+			task.wait(0.045)
+		end
+	end
+	local function submit()
+		if busy or not alive then return end
+		busy = true
+		msg.Text = "validando..."; msg.TextColor3 = kMuted
+		task.wait(0.05)
+		if not alive then return end
+		if validate(box.Text) then
+			activeKey = clean(box.Text)
+			saveKey(activeKey)
+			msg.Text = "acesso liberado"; msg.TextColor3 = kOk
+			tw(bst, 0.2, {Color = kOk})
+			task.wait(0.45)
+			runLoading()
+		else
+			tries += 1
+			if dots[tries] then tw(dots[tries], 0.2, {BackgroundColor3 = kBad}) end
+			msg.Text = ("key invalida  ·  %d/%d"):format(tries, kMaxTries); msg.TextColor3 = kBad
+			tw(bst, 0.2, {Color = kBad})
+			task.spawn(shake)
+			task.delay(0.6, function() if alive and busy == false then tw(bst, 0.3, {Color = kLine}) end end)
+			if tries >= kMaxTries then
+				task.wait(0.8); unload(); return
+			end
+			busy = false
+		end
+	end
+
+	pbtn(keyPage, "Entrar", UDim2.new(1, -56, 0, 48), UDim2.fromOffset(28, 300), submit)
+		local kb = mk("TextButton", {
+		Size = UDim2.fromOffset(112, 34), Position = UDim2.new(0.5, -120, 0, 360), BackgroundColor3 = kSurf,
+		Text = "pegar key", Font = FB, TextSize = 12, TextColor3 = kText, AutoButtonColor = false,
+		BorderSizePixel = 0, ZIndex = 4,
+	}, keyPage)
+	corner(kb, 9)
+	local kbs = stroke(kb, kLine, 1.2, 0)
+	kb.MouseEnter:Connect(function() tw(kb, 0.12, {BackgroundColor3 = kSurf2}); tw(kbs, 0.12, {Color = kAccent}) end)
+	kb.MouseLeave:Connect(function() tw(kb, 0.12, {BackgroundColor3 = kSurf}); tw(kbs, 0.12, {Color = kLine}) end)
+	kb.MouseButton1Click:Connect(function()
+		if kKeyLink ~= "" and typeof(setclipboard) == "function" then
+			setclipboard(kKeyLink)
+			msg.Text = "link copiado — cola no navegador"; msg.TextColor3 = kOk
+		else
+			msg.Text = "sem link configurado"; msg.TextColor3 = kMuted
+		end
+	end)
+	link(keyPage, "sair", UDim2.fromOffset(90, 18), UDim2.new(0.5, 8, 0, 368), unload)
+end
+
+-- saida global
+table.insert(conns, UIS.InputBegan:Connect(function(i, gp)
+	if not gp and i.KeyCode == kExitKey then unload() end
+end))
+
+local saved = loadSaved()
+if saved and validate(saved) then activeKey = clean(saved) end
+runBoot(activeKey ~= "")
